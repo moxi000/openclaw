@@ -14,6 +14,7 @@ import {
   decodeHtmlEntitiesInObject,
   wrapOllamaCompatNumCtx,
   wrapStreamFnTrimToolCallNames,
+  resolveSnapshotIdleWaitMs,
 } from "./attempt.js";
 
 function createOllamaProviderConfig(injectNumCtxForOpenAICompat: boolean): OpenClawConfig {
@@ -188,6 +189,20 @@ describe("resolveAttemptFsWorkspaceOnly", () => {
     ).toBe(false);
   });
 });
+
+describe("resolveSnapshotIdleWaitMs", () => {
+  it("caps snapshot idle wait to a short bounded window", () => {
+    expect(resolveSnapshotIdleWaitMs(undefined)).toBe(5_000);
+    expect(resolveSnapshotIdleWaitMs(60_000)).toBe(5_000);
+    expect(resolveSnapshotIdleWaitMs(8_000)).toBe(2_000);
+  });
+
+  it("enforces a minimum wait for small positive timeouts", () => {
+    expect(resolveSnapshotIdleWaitMs(500)).toBe(1_000);
+    expect(resolveSnapshotIdleWaitMs(2_000)).toBe(1_000);
+  });
+});
+
 describe("wrapStreamFnTrimToolCallNames", () => {
   function createFakeStream(params: { events: unknown[]; resultMessage: unknown }): {
     result: () => Promise<unknown>;

@@ -25,6 +25,7 @@ type AcpDispatchDeliveryState = {
   startedReplyLifecycle: boolean;
   accumulatedBlockText: string;
   blockCount: number;
+  deliveredReplyCount: number;
   routedCounts: Record<ReplyDispatchKind, number>;
   toolMessageByCallId: Map<string, ToolMessageHandle>;
 };
@@ -38,6 +39,7 @@ export type AcpDispatchDeliveryCoordinator = {
   ) => Promise<boolean>;
   getBlockCount: () => number;
   getAccumulatedBlockText: () => string;
+  hasDeliveredReplies: () => boolean;
   getRoutedCounts: () => Record<ReplyDispatchKind, number>;
   applyRoutedCounts: (counts: Record<ReplyDispatchKind, number>) => void;
 };
@@ -58,6 +60,7 @@ export function createAcpDispatchDeliveryCoordinator(params: {
     startedReplyLifecycle: false,
     accumulatedBlockText: "",
     blockCount: 0,
+    deliveredReplyCount: 0,
     routedCounts: {
       tool: 0,
       block: 0,
@@ -105,6 +108,7 @@ export function createAcpDispatchDeliveryCoordinator(params: {
         sessionKey: params.ctx.SessionKey,
       });
       state.routedCounts.tool += 1;
+      state.deliveredReplyCount += 1;
       return true;
     } catch (error) {
       logVerbose(
@@ -174,16 +178,29 @@ export function createAcpDispatchDeliveryCoordinator(params: {
         });
       }
       state.routedCounts[kind] += 1;
+      state.deliveredReplyCount += 1;
       return true;
     }
 
     if (kind === "tool") {
-      return params.dispatcher.sendToolResult(ttsPayload);
+      const delivered = params.dispatcher.sendToolResult(ttsPayload);
+      if (delivered) {
+        state.deliveredReplyCount += 1;
+      }
+      return delivered;
     }
     if (kind === "block") {
-      return params.dispatcher.sendBlockReply(ttsPayload);
+      const delivered = params.dispatcher.sendBlockReply(ttsPayload);
+      if (delivered) {
+        state.deliveredReplyCount += 1;
+      }
+      return delivered;
     }
-    return params.dispatcher.sendFinalReply(ttsPayload);
+    const delivered = params.dispatcher.sendFinalReply(ttsPayload);
+    if (delivered) {
+      state.deliveredReplyCount += 1;
+    }
+    return delivered;
   };
 
   return {
@@ -191,6 +208,7 @@ export function createAcpDispatchDeliveryCoordinator(params: {
     deliver,
     getBlockCount: () => state.blockCount,
     getAccumulatedBlockText: () => state.accumulatedBlockText,
+    hasDeliveredReplies: () => state.deliveredReplyCount > 0,
     getRoutedCounts: () => ({ ...state.routedCounts }),
     applyRoutedCounts: (counts) => {
       counts.tool += state.routedCounts.tool;

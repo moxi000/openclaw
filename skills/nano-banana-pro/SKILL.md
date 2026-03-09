@@ -49,6 +49,7 @@ API key
 
 - `GEMINI_API_KEY` env var
 - Or set `skills."nano-banana-pro".apiKey` / `skills."nano-banana-pro".env.GEMINI_API_KEY` in `~/.openclaw/openclaw.json`
+- The bundled script can also read the key from the local OpenClaw config automatically when the env var is absent.
 
 Specific aspect ratio (optional)
 
@@ -63,3 +64,14 @@ Notes
 - Use timestamps in filenames: `yyyy-mm-dd-hh-mm-ss-name.png`.
 - The script prints a `MEDIA:` line for OpenClaw to auto-attach on supported chat providers.
 - Do not read the image back; report the saved path only.
+- Do not guess a shell binary named `nano-banana-pro`. Use the `uv run {baseDir}/scripts/generate_image.py ...` form literally.
+
+## Slide Workflow Guidance
+
+- Prefer this skill for slide title backgrounds, editorial concept art, abstract technology visuals, mood imagery, and image composites assembled from multiple references.
+- For news decks, do not replace a clearly factual current-event photo with generated art unless the deck only needs an illustrative background or no reliable factual image is available.
+- Use `--aspect-ratio 16:9` for slide backgrounds and wide hero visuals.
+- Save generated images inside the task workspace with specific names such as `cover-bg.png`, `women-day-hero.png`, or `middle-east-map-art.png`.
+- When the deck mixes real news photos and generated art, keep generated images on cover/interstitial/concept slides and use real images on documentary slides.
+- If the calling slide skill says the factual search path already failed twice, generate the replacement visual immediately instead of asking for more search.
+- For PPT workflows, prefer 1-2 strong generated assets over many small variations; latency matters more than exhaustive exploration.

@@ -121,6 +121,7 @@ export class AcpxRuntime implements AcpRuntime {
   private healthy = false;
   private readonly logger?: PluginLogger;
   private readonly queueOwnerTtlSeconds: number;
+  private readonly spawnEnv: NodeJS.ProcessEnv;
   private readonly spawnCommandCache: SpawnCommandCache = {};
   private readonly mcpProxyAgentCommandCache = new Map<string, string>();
   private readonly spawnCommandOptions: SpawnCommandOptions;
@@ -141,6 +142,7 @@ export class AcpxRuntime implements AcpRuntime {
       requestedQueueOwnerTtlSeconds >= 0
         ? requestedQueueOwnerTtlSeconds
         : this.config.queueOwnerTtlSeconds;
+    this.spawnEnv = { ...this.config.env };
     this.spawnCommandOptions = {
       strictWindowsCmdWrapper: this.config.strictWindowsCmdWrapper,
       cache: this.spawnCommandCache,
@@ -183,6 +185,7 @@ export class AcpxRuntime implements AcpRuntime {
           command: this.config.command,
           args: ["--help"],
           cwd: this.config.cwd,
+          env: this.spawnEnv,
         },
         this.spawnCommandOptions,
       );
@@ -303,6 +306,7 @@ export class AcpxRuntime implements AcpRuntime {
         command: this.config.command,
         args,
         cwd: state.cwd,
+        env: this.spawnEnv,
       },
       this.spawnCommandOptions,
     );
@@ -499,6 +503,7 @@ export class AcpxRuntime implements AcpRuntime {
           command: this.config.command,
           args: ["--help"],
           cwd: this.config.cwd,
+          env: this.spawnEnv,
         },
         this.spawnCommandOptions,
       );
@@ -686,6 +691,7 @@ export class AcpxRuntime implements AcpRuntime {
         command: this.config.command,
         args: params.args,
         cwd: params.cwd,
+        env: this.spawnEnv,
       },
       this.spawnCommandOptions,
       {

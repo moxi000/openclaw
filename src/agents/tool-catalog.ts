@@ -170,14 +170,6 @@ const CORE_TOOL_DEFINITIONS: CoreToolDefinition[] = [
     includeInOpenClawGroup: true,
   },
   {
-    id: "canvas",
-    label: "canvas",
-    description: "Control canvases",
-    sectionId: "ui",
-    profiles: [],
-    includeInOpenClawGroup: true,
-  },
-  {
     id: "message",
     label: "message",
     description: "Send messages",

@@ -194,7 +194,7 @@ export async function tryDispatchAcpReply(params: {
     delivery.applyRoutedCounts(counts);
     params.recordProcessed("completed", { reason: "acp_empty_prompt" });
     params.markIdle("message_completed");
-    return { queuedFinal: false, counts };
+    return { queuedFinal: delivery.hasDeliveredReplies(), counts };
   }
 
   const identityPendingBeforeTurn = isSessionIdentityPending(
@@ -305,6 +305,7 @@ export async function tryDispatchAcpReply(params: {
 
     const counts = params.dispatcher.getQueuedCounts();
     delivery.applyRoutedCounts(counts);
+    queuedFinal = queuedFinal || delivery.hasDeliveredReplies();
     const acpStats = acpManager.getObservabilitySnapshot(params.cfg);
     logVerbose(
       `acp-dispatch: session=${sessionKey} outcome=ok latencyMs=${Date.now() - acpDispatchStartedAt} queueDepth=${acpStats.turns.queueDepth} activeRuntimes=${acpStats.runtimeCache.activeSessions}`,
@@ -326,6 +327,7 @@ export async function tryDispatchAcpReply(params: {
     queuedFinal = queuedFinal || delivered;
     const counts = params.dispatcher.getQueuedCounts();
     delivery.applyRoutedCounts(counts);
+    queuedFinal = queuedFinal || delivery.hasDeliveredReplies();
     const acpStats = acpManager.getObservabilitySnapshot(params.cfg);
     logVerbose(
       `acp-dispatch: session=${sessionKey} outcome=error code=${acpError.code} latencyMs=${Date.now() - acpDispatchStartedAt} queueDepth=${acpStats.turns.queueDepth} activeRuntimes=${acpStats.runtimeCache.activeSessions}`,

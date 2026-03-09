@@ -49,6 +49,7 @@ export type ResolvedAcpxPluginConfig = {
   allowPluginLocalInstall: boolean;
   installCommand: string;
   cwd: string;
+  env: Record<string, string>;
   permissionMode: AcpxPermissionMode;
   nonInteractivePermissions: AcpxNonInteractivePermissionPolicy;
   strictWindowsCmdWrapper: boolean;
@@ -345,6 +346,7 @@ export function resolveAcpxPluginConfig(params: {
     allowPluginLocalInstall,
     installCommand,
     cwd,
+    env: {},
     permissionMode: normalized.permissionMode ?? DEFAULT_PERMISSION_MODE,
     nonInteractivePermissions:
       normalized.nonInteractivePermissions ?? DEFAULT_NON_INTERACTIVE_POLICY,

@@ -245,6 +245,7 @@ describe("tryDispatchAcpReply", () => {
       shouldRouteToOriginating: true,
     });
 
+    expect(result?.queuedFinal).toBe(true);
     expect(result?.counts.block).toBe(1);
     expect(routeMocks.routeReply).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -253,6 +254,25 @@ describe("tryDispatchAcpReply", () => {
       }),
     );
     expect(dispatcher.sendBlockReply).not.toHaveBeenCalled();
+  });
+
+  it("treats block-only ACP turns as completed replies", async () => {
+    setReadyAcpResolution();
+    managerMocks.runTurn.mockImplementation(
+      async ({ onEvent }: { onEvent: (event: unknown) => Promise<void> }) => {
+        await onEvent({ type: "text_delta", text: "hello", tag: "agent_message_chunk" });
+        await onEvent({ type: "done" });
+      },
+    );
+
+    const { dispatcher } = createDispatcher();
+    const result = await runDispatch({
+      bodyForAgent: "reply",
+      dispatcher,
+    });
+
+    expect(result?.queuedFinal).toBe(true);
+    expect(dispatcher.sendBlockReply).toHaveBeenCalledTimes(1);
   });
 
   it("edits ACP tool lifecycle updates in place when supported", async () => {

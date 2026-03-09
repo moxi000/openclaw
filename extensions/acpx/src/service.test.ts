@@ -156,6 +156,47 @@ describe("createAcpxRuntimeService", () => {
     );
   });
 
+  it("injects Gemini skill/search credentials into the ACP runtime env", async () => {
+    const { runtime } = createRuntimeStub(true);
+    const runtimeFactory = vi.fn(() => runtime);
+    const service = createAcpxRuntimeService({
+      runtimeFactory,
+    });
+    const context = createServiceContext({
+      config: {
+        skills: {
+          entries: {
+            "nano-banana-pro": {
+              apiKey: "skill-gemini-key",
+            },
+          },
+        },
+        tools: {
+          web: {
+            search: {
+              gemini: {
+                apiKey: "search-gemini-key",
+              },
+            },
+          },
+        },
+      },
+    });
+
+    await service.start(context);
+
+    expect(runtimeFactory).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pluginConfig: expect.objectContaining({
+          env: {
+            GEMINI_API_KEY: "skill-gemini-key",
+            GOOGLE_API_KEY: "skill-gemini-key",
+          },
+        }),
+      }),
+    );
+  });
+
   it("does not block startup while acpx ensure runs", async () => {
     const { runtime } = createRuntimeStub(true);
     ensureAcpxSpy.mockImplementation(() => new Promise<void>(() => {}));

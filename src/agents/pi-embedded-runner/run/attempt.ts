@@ -123,7 +123,10 @@ import { collectAllowedToolNames } from "../tool-name-allowlist.js";
 import { installToolResultContextGuard } from "../tool-result-context-guard.js";
 import { splitSdkTools } from "../tool-split.js";
 import { describeUnknownError, mapThinkingLevel } from "../utils.js";
-import { flushPendingToolResultsAfterIdle } from "../wait-for-idle-before-flush.js";
+import {
+  flushPendingToolResultsAfterIdle,
+  waitForAgentIdleBestEffort,
+} from "../wait-for-idle-before-flush.js";
 import {
   selectCompactionTimeoutSnapshot,
   shouldFlagCompactionTimeout,
@@ -348,6 +351,13 @@ function normalizeToolCallIdsInMessage(message: unknown): void {
     typedBlock.id = fallbackId;
     usedIds.add(fallbackId);
   }
+}
+
+export function resolveSnapshotIdleWaitMs(timeoutMs: number | undefined): number {
+  if (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    return 5_000;
+  }
+  return Math.max(1_000, Math.min(5_000, Math.floor(timeoutMs / 4)));
 }
 
 function trimWhitespaceFromToolCallNamesInMessage(
@@ -850,6 +860,7 @@ export async function runEmbeddedAttempt(
             elevated: params.bashElevated,
           },
           sandbox,
+          messageChannel: params.messageChannel,
           messageProvider: params.messageChannel ?? params.messageProvider,
           agentAccountId: params.agentAccountId,
           messageTo: params.messageTo,
@@ -1824,6 +1835,16 @@ export async function runEmbeddedAttempt(
             throw err;
           }
         }
+
+        // Tool-result turns can still be scheduling their follow-up LLM call
+        // after waitForCompactionRetry() resolves. Wait briefly for true idle
+        // before snapshotting, otherwise the run can end on a trailing
+        // toolResult and return an empty payload even though authoring
+        // completed successfully.
+        await waitForAgentIdleBestEffort(
+          activeSession.agent,
+          resolveSnapshotIdleWaitMs(params.timeoutMs),
+        );
 
         const compactionOccurredThisAttempt = getCompactionCount() > 0;
 

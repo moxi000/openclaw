@@ -161,6 +161,7 @@ describe("createOpenClawCodingTools", () => {
     const browser = createBrowserTool();
     expect(browser.description).toMatch(/Chrome extension/i);
     expect(browser.description).toMatch(/profile="chrome"/i);
+    expect(browser.description).toMatch(/web_search first, then web_fetch, and only use browser/i);
   });
   it("keeps browser tool schema properties after normalization", () => {
     const browser = defaultTools.find((tool) => tool.name === "browser");

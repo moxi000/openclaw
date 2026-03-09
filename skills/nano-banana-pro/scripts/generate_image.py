@@ -17,6 +17,7 @@ Multi-image editing (up to 14 images):
 """
 
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
@@ -39,7 +40,55 @@ def get_api_key(provided_key: str | None) -> str | None:
     """Get API key from argument first, then environment."""
     if provided_key:
         return provided_key
-    return os.environ.get("GEMINI_API_KEY")
+    env_key = os.environ.get("GEMINI_API_KEY")
+    if env_key:
+        return env_key
+    return load_api_key_from_openclaw_config()
+
+
+def load_api_key_from_openclaw_config() -> str | None:
+    """Fallback to the local OpenClaw config when env is unavailable."""
+    config_path = os.environ.get("OPENCLAW_CONFIG_PATH")
+    if config_path:
+        candidates = [Path(config_path).expanduser()]
+    else:
+        home = Path.home()
+        candidates = [home / ".openclaw" / "openclaw.json"]
+
+    for candidate in candidates:
+        try:
+            raw = json.loads(candidate.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+
+        skills = raw.get("skills") if isinstance(raw, dict) else None
+        if isinstance(skills, dict):
+            entries = skills.get("entries")
+            if isinstance(entries, dict):
+                nano_skill = entries.get("nano-banana-pro")
+                if isinstance(nano_skill, dict):
+                    api_key = nano_skill.get("apiKey")
+                    if isinstance(api_key, str) and api_key.strip():
+                        return api_key.strip()
+                    env = nano_skill.get("env")
+                    if isinstance(env, dict):
+                        env_key = env.get("GEMINI_API_KEY")
+                        if isinstance(env_key, str) and env_key.strip():
+                            return env_key.strip()
+
+        tools = raw.get("tools") if isinstance(raw, dict) else None
+        if isinstance(tools, dict):
+            web = tools.get("web")
+            if isinstance(web, dict):
+                search = web.get("search")
+                if isinstance(search, dict):
+                    gemini = search.get("gemini")
+                    if isinstance(gemini, dict):
+                        api_key = gemini.get("apiKey")
+                        if isinstance(api_key, str) and api_key.strip():
+                            return api_key.strip()
+
+    return None
 
 
 def auto_detect_resolution(max_input_dim: int) -> str:

@@ -25,6 +25,24 @@ type CreateAcpxRuntimeServiceParams = {
   runtimeFactory?: (params: AcpxRuntimeFactoryParams) => AcpxRuntimeLike;
 };
 
+function normalizeSecretString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function resolveGeminiEnvOverrides(ctx: OpenClawPluginServiceContext): Record<string, string> {
+  const skills = ctx.config.skills?.entries;
+  const apiKey =
+    normalizeSecretString(skills?.["nano-banana-pro"]?.apiKey) ??
+    normalizeSecretString(ctx.config.tools?.web?.search?.gemini?.apiKey);
+  if (!apiKey) {
+    return {};
+  }
+  return {
+    GEMINI_API_KEY: apiKey,
+    GOOGLE_API_KEY: apiKey,
+  };
+}
+
 function createDefaultRuntime(params: AcpxRuntimeFactoryParams): AcpxRuntimeLike {
   return new AcpxRuntime(params.pluginConfig, {
     logger: params.logger,
@@ -41,10 +59,17 @@ export function createAcpxRuntimeService(
   return {
     id: "acpx-runtime",
     async start(ctx: OpenClawPluginServiceContext): Promise<void> {
-      const pluginConfig = resolveAcpxPluginConfig({
+      const basePluginConfig = resolveAcpxPluginConfig({
         rawConfig: params.pluginConfig,
         workspaceDir: ctx.workspaceDir,
       });
+      const pluginConfig: ResolvedAcpxPluginConfig = {
+        ...basePluginConfig,
+        env: {
+          ...basePluginConfig.env,
+          ...resolveGeminiEnvOverrides(ctx),
+        },
+      };
       const runtimeFactory = params.runtimeFactory ?? createDefaultRuntime;
       runtime = runtimeFactory({
         pluginConfig,

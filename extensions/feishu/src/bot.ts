@@ -1538,7 +1538,7 @@ export async function handleFeishuMessage(params: {
       }
 
       log(
-        `feishu[${account.accountId}]: dispatch complete (queuedFinal=${queuedFinal}, replies=${counts.final})`,
+        `feishu[${account.accountId}]: dispatch complete (queuedFinal=${queuedFinal}, replies=${(counts.tool ?? 0) + (counts.block ?? 0) + (counts.final ?? 0)}, finals=${counts.final ?? 0})`,
       );
     }
   } catch (err) {

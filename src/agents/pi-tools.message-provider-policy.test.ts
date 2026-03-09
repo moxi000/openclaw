@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createOpenClawCodingTools } from "./pi-tools.js";
+import { __testing, createOpenClawCodingTools } from "./pi-tools.js";
 
 describe("createOpenClawCodingTools message provider policy", () => {
   it.each(["voice", "VOICE", " Voice "])(
@@ -15,5 +15,14 @@ describe("createOpenClawCodingTools message provider policy", () => {
     const tools = createOpenClawCodingTools({ messageProvider: "discord" });
     const names = new Set(tools.map((tool) => tool.name));
     expect(names.has("tts")).toBe(true);
+  });
+
+  it("prefers explicit messageChannel over messageProvider when resolving tool channel context", () => {
+    expect(
+      __testing.resolveAgentToolChannel({
+        messageChannel: "discord",
+        messageProvider: "voice",
+      }),
+    ).toBe("discord");
   });
 });

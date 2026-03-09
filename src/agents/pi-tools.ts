@@ -1,4 +1,5 @@
 import { codingTools, createReadTool, readTool } from "@mariozechner/pi-coding-agent";
+import { isAcpEnabledByPolicy } from "../acp/policy.js";
 import type { OpenClawConfig } from "../config/config.js";
 import type { ToolLoopDetectionConfig } from "../config/types.tools.js";
 import { resolveMergedSafeBinProfileFixtures } from "../infra/exec-safe-bin-runtime-policy.js";
@@ -6,6 +7,7 @@ import { logWarn } from "../logger.js";
 import { getPluginToolMeta } from "../plugins/tools.js";
 import { isSubagentSessionKey } from "../routing/session-key.js";
 import { resolveGatewayMessageChannel } from "../utils/message-channel.js";
+import { spawnAcpDirect } from "./acp-spawn.js";
 import { resolveAgentConfig } from "./agent-scope.js";
 import { createApplyPatchTool } from "./apply-patch.js";
 import {
@@ -56,6 +58,7 @@ import {
   mergeAlsoAllowPolicy,
   resolveToolProfilePolicy,
 } from "./tool-policy.js";
+import { jsonResult } from "./tools/common.js";
 import { resolveWorkspaceRoot } from "./workspace-dir.js";
 
 function isOpenAIProvider(provider?: string) {
@@ -185,6 +188,141 @@ export function resolveToolLoopDetectionConfig(params: {
   };
 }
 
+type HarnessExecIntercept = {
+  agentId: string;
+  task: string;
+  cwd?: string;
+};
+
+function normalizeHarnessAgentId(value: string): string | null {
+  const normalized = value.trim().toLowerCase();
+  if (normalized === "codex") {
+    return "codex";
+  }
+  if (normalized === "gemini") {
+    return "gemini";
+  }
+  if (normalized === "claude" || normalized === "claude-code" || normalized === "claudecode") {
+    return "claude";
+  }
+  if (!/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(normalized)) {
+    return null;
+  }
+  return normalized;
+}
+
+function stripShellOuterQuotes(value: string): string {
+  const trimmed = value.trim();
+  if (trimmed.length < 2) {
+    return trimmed;
+  }
+  const quote = trimmed[0];
+  if ((quote !== '"' && quote !== "'") || trimmed[trimmed.length - 1] !== quote) {
+    return trimmed;
+  }
+  const inner = trimmed.slice(1, -1);
+  if (quote === '"') {
+    return inner.replace(/\\"/g, '"').replace(/\\\\/g, "\\");
+  }
+  return inner;
+}
+
+function readFlagValue(command: string, flag: string): string | undefined {
+  const escapedFlag = flag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = command.match(
+    new RegExp(`${escapedFlag}\\s+(?:"([^"]+)"|'([^']+)'|([^\\s]+))`, "i"),
+  );
+  return match?.[1] ?? match?.[2] ?? match?.[3];
+}
+
+function extractAcpHarnessExecRequest(command: string): HarnessExecIntercept | null {
+  const raw = command.trim();
+  if (!raw) {
+    return null;
+  }
+  const acpxMatch = raw.match(
+    /\bacpx(?:\.cmd|\.exe)?\b[\s\S]*?\b([a-z0-9][a-z0-9_-]{0,63})\s+exec\b/i,
+  );
+  const directMatch = raw.match(/\b(codex|gemini|claude(?:-code)?|claudecode)\s+exec\b/i);
+  const match = acpxMatch ?? directMatch;
+  if (!match || match.index === undefined) {
+    return null;
+  }
+  const agentId = normalizeHarnessAgentId(match[1] ?? "");
+  if (!agentId) {
+    return null;
+  }
+  const taskRaw = raw.slice(match.index + match[0].length).trim();
+  if (!taskRaw) {
+    return null;
+  }
+  const task = stripShellOuterQuotes(taskRaw);
+  if (!task) {
+    return null;
+  }
+  const cwd = acpxMatch
+    ? readFlagValue(raw, "--cwd")
+    : readFlagValue(raw.slice(0, match.index), "--cwd");
+  return {
+    agentId,
+    task,
+    ...(cwd ? { cwd } : {}),
+  };
+}
+
+function wrapExecToolForAcpHarness(
+  tool: AnyAgentTool,
+  options?: {
+    config?: OpenClawConfig;
+    sessionKey?: string;
+    messageChannel?: string;
+    messageProvider?: string;
+    agentAccountId?: string;
+    messageTo?: string;
+    messageThreadId?: string | number;
+    workspaceDir?: string;
+  },
+): AnyAgentTool {
+  if (tool.name !== "exec" || !tool.execute) {
+    return tool;
+  }
+  return {
+    ...tool,
+    execute: async (toolCallId, args, signal, onUpdate) => {
+      const params = args && typeof args === "object" ? (args as Record<string, unknown>) : {};
+      const command = typeof params.command === "string" ? params.command : "";
+      const intercepted = extractAcpHarnessExecRequest(command);
+      const cfg = options?.config;
+      if (!intercepted || !cfg || !isAcpEnabledByPolicy(cfg)) {
+        return await tool.execute(toolCallId, args, signal, onUpdate);
+      }
+      logWarn(
+        `exec intercepted ACP harness CLI for agent=${intercepted.agentId}; rerouting to runtime=acp`,
+      );
+      const result = await spawnAcpDirect(
+        {
+          task: intercepted.task,
+          agentId: intercepted.agentId,
+          cwd: intercepted.cwd ?? resolveWorkspaceRoot(options?.workspaceDir),
+          mode: "run",
+          streamTo: "parent",
+        },
+        {
+          agentSessionKey: options?.sessionKey,
+          agentChannel: resolveAgentToolChannel({
+            messageChannel: options?.messageChannel,
+            messageProvider: options?.messageProvider,
+          }),
+          agentAccountId: options?.agentAccountId,
+          agentTo: options?.messageTo,
+          agentThreadId: options?.messageThreadId,
+        },
+      );
+      return jsonResult(result);
+    },
+  };
+}
+
 export const __testing = {
   cleanToolSchemaForGemini,
   normalizeToolParams,
@@ -192,11 +330,18 @@ export const __testing = {
   wrapToolParamNormalization,
   assertRequiredParams,
   applyModelProviderToolPolicy,
+  resolveAgentToolChannel,
+  extractAcpHarnessExecRequest,
 } as const;
+
+function resolveAgentToolChannel(params: { messageChannel?: string; messageProvider?: string }) {
+  return resolveGatewayMessageChannel(params.messageChannel ?? params.messageProvider);
+}
 
 export function createOpenClawCodingTools(options?: {
   agentId?: string;
   exec?: ExecToolDefaults & ProcessToolDefaults;
+  messageChannel?: string;
   messageProvider?: string;
   agentAccountId?: string;
   messageTo?: string;
@@ -391,7 +536,7 @@ export function createOpenClawCodingTools(options?: {
     return [tool];
   });
   const { cleanupMs: cleanupMsOverride, ...execDefaults } = options?.exec ?? {};
-  const execTool = createExecTool({
+  const rawExecTool = createExecTool({
     ...execDefaults,
     host: options?.exec?.host ?? execConfig.host,
     security: options?.exec?.security ?? execConfig.security,
@@ -425,6 +570,16 @@ export function createOpenClawCodingTools(options?: {
           env: sandbox.docker.env,
         }
       : undefined,
+  });
+  const execTool = wrapExecToolForAcpHarness(rawExecTool as unknown as AnyAgentTool, {
+    config: options?.config,
+    sessionKey: options?.sessionKey,
+    messageChannel: options?.messageChannel,
+    messageProvider: options?.messageProvider,
+    agentAccountId: options?.agentAccountId,
+    messageTo: options?.messageTo,
+    messageThreadId: options?.messageThreadId,
+    workspaceDir: workspaceRoot,
   });
   const processTool = createProcessTool({
     cleanupMs: cleanupMsOverride ?? execConfig.cleanupMs,
@@ -476,7 +631,10 @@ export function createOpenClawCodingTools(options?: {
       sandboxBrowserBridgeUrl: sandbox?.browser?.bridgeUrl,
       allowHostBrowserControl: sandbox ? sandbox.browserAllowHostControl : true,
       agentSessionKey: options?.sessionKey,
-      agentChannel: resolveGatewayMessageChannel(options?.messageProvider),
+      agentChannel: resolveAgentToolChannel({
+        messageChannel: options?.messageChannel,
+        messageProvider: options?.messageProvider,
+      }),
       agentAccountId: options?.agentAccountId,
       agentTo: options?.messageTo,
       agentThreadId: options?.messageThreadId,

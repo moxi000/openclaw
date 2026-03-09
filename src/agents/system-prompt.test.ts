@@ -269,6 +269,9 @@ describe("buildAgentSystemPrompt", () => {
       "do not route ACP harness requests through `subagents`/`agents_list` or local PTY exec flows",
     );
     expect(prompt).toContain(
+      "never shell out to local `codex exec`, `acpx codex exec`, or similar direct CLI wrappers unless the user explicitly asks for direct CLI driving",
+    );
+    expect(prompt).toContain(
       'do not call `message` with `action=thread-create`; use `sessions_spawn` (`runtime: "acp"`, `thread: true`) as the single thread creation path',
     );
   });
@@ -555,6 +558,31 @@ describe("buildAgentSystemPrompt", () => {
     expect(prompt).toContain("message: Send messages and channel actions");
     expect(prompt).toContain("### message tool");
     expect(prompt).toContain(`respond with ONLY: ${SILENT_REPLY_TOKEN}`);
+  });
+
+  it("pushes current-events research toward web_search then web_fetch before browser", () => {
+    const prompt = buildAgentSystemPrompt({
+      workspaceDir: "/tmp/openclaw",
+      toolNames: ["web_search", "web_fetch", "browser"],
+    });
+
+    expect(prompt).toContain(
+      "web_search: Search the web (Brave API). For current/factual research, use this before web_fetch/browser to shortlist sources.",
+    );
+    expect(prompt).toContain(
+      "web_fetch: Fetch and extract readable content from a URL. For current/factual research, use this after web_search and before browser when possible.",
+    );
+  });
+
+  it("warns internal sessions not to use message attachments as the primary reply", () => {
+    const prompt = buildAgentSystemPrompt({
+      workspaceDir: "/tmp/openclaw",
+      toolNames: ["message"],
+    });
+
+    expect(prompt).toContain(
+      "In internal/CLI sessions without a concrete chat target, do not use `message`/`sendAttachment` for the primary reply.",
+    );
   });
 
   it("includes inline button style guidance when runtime supports inline buttons", () => {

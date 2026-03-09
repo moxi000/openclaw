@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   loadSessionEntry: vi.fn(),
   updateSessionStore: vi.fn(),
   agentCommand: vi.fn(),
+  waitForAgentJob: vi.fn(),
   registerAgentRunContext: vi.fn(),
   sessionsResetHandler: vi.fn(),
   loadConfigReturn: {} as Record<string, unknown>,
@@ -60,6 +61,10 @@ vi.mock("../../agents/agent-scope.js", () => ({
 vi.mock("../../infra/agent-events.js", () => ({
   registerAgentRunContext: mocks.registerAgentRunContext,
   onAgentEvent: vi.fn(),
+}));
+
+vi.mock("./agent-job.js", () => ({
+  waitForAgentJob: mocks.waitForAgentJob,
 }));
 
 vi.mock("./sessions.js", () => ({
@@ -174,6 +179,11 @@ function primeMainAgentRun(params?: { sessionId?: string; cfg?: Record<string, u
     payloads: [{ text: "ok" }],
     meta: { durationMs: 100 },
   });
+  mocks.waitForAgentJob.mockResolvedValue({
+    runId: params?.sessionId ?? "existing-session-id",
+    status: "ok",
+    ts: Date.now(),
+  });
 }
 
 async function runMainAgent(message: string, idempotencyKey: string) {
@@ -271,6 +281,79 @@ async function invokeAgentIdentityGet(
 }
 
 describe("gateway agent handler", () => {
+  it("waits for the terminal run snapshot before replying ok on toolUse-only results", async () => {
+    mocks.waitForAgentJob.mockReset();
+    primeMainAgentRun();
+    mocks.agentCommand.mockResolvedValue({
+      payloads: [],
+      meta: { durationMs: 100, stopReason: "toolUse" },
+    });
+    let releaseWait: (() => void) | undefined;
+    mocks.waitForAgentJob.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          releaseWait = () =>
+            resolve({
+              runId: "existing-session-id",
+              status: "ok",
+              ts: Date.now(),
+            });
+        }),
+    );
+
+    const respond = vi.fn();
+    await invokeAgent(
+      {
+        message: "build deck",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        idempotencyKey: "test-tooluse-wait",
+      },
+      { respond, reqId: "test-tooluse-wait" },
+    );
+
+    await vi.waitFor(() => expect(respond).toHaveBeenCalledTimes(1));
+    expect(respond.mock.calls[0]?.[1]).toMatchObject({ status: "accepted" });
+    expect(respond).toHaveBeenCalledTimes(1);
+
+    releaseWait?.();
+    await vi.waitFor(() => expect(respond).toHaveBeenCalledTimes(2));
+
+    expect(mocks.waitForAgentJob).toHaveBeenCalledWith(
+      expect.objectContaining({
+        runId: "test-tooluse-wait",
+      }),
+    );
+    expect(respond).toHaveBeenCalledTimes(2);
+    expect(respond.mock.calls[1]?.[1]).toMatchObject({
+      status: "ok",
+      summary: "completed",
+      result: {
+        meta: expect.objectContaining({ stopReason: "toolUse" }),
+      },
+    });
+  });
+
+  it("does not wait for a terminal snapshot when payloads already contain a normal reply", async () => {
+    mocks.waitForAgentJob.mockReset();
+    primeMainAgentRun();
+    mocks.agentCommand.mockResolvedValue({
+      payloads: [{ text: "done" }],
+      meta: { durationMs: 100, stopReason: "end_turn" },
+    });
+
+    const respond = await runMainAgent("hello", "test-no-terminal-wait");
+
+    expect(mocks.waitForAgentJob).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(respond).toHaveBeenCalledTimes(2));
+    expect(respond.mock.calls[1]?.[1]).toMatchObject({
+      status: "ok",
+      result: {
+        payloads: [{ text: "done" }],
+      },
+    });
+  });
+
   it("preserves ACP metadata from the current stored session entry", async () => {
     const existingAcpMeta = {
       backend: "acpx",

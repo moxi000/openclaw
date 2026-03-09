@@ -328,6 +328,7 @@ export async function createMockRuntimeFixture(params?: {
     allowPluginLocalInstall: false,
     installCommand: "n/a",
     cwd: dir,
+    env: {},
     permissionMode: params?.permissionMode ?? "approve-all",
     nonInteractivePermissions: "fail",
     strictWindowsCmdWrapper: true,
